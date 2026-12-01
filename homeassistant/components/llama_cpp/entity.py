@@ -241,33 +241,37 @@ async def _transform_stream(
                 yield_dict["content"] = delta.content
             if yield_dict:
                 yield yield_dict
-        elif delta.tool_calls and (delta_tool_call := delta.tool_calls[0]).function:
-            if (
-                current_tool_call
-                and delta_tool_call.index == current_tool_call["index"]
-            ):
-                current_tool_call["tool_args"] += (
-                    delta_tool_call.function.arguments or ""
-                )
-            else:
-                if current_tool_call:
-                    yield {
-                        "tool_calls": [
-                            llm.ToolInput(
-                                id=current_tool_call["id"],
-                                tool_name=current_tool_call["tool_name"],
-                                tool_args=_decode_tool_arguments(
-                                    current_tool_call["tool_args"]
-                                ),
-                            )
-                        ]
+        elif delta.tool_calls:
+            # A single chunk can carry several tool call deltas, so handle all.
+            for delta_tool_call in delta.tool_calls:
+                if not delta_tool_call.function:
+                    continue
+                if (
+                    current_tool_call
+                    and delta_tool_call.index == current_tool_call["index"]
+                ):
+                    current_tool_call["tool_args"] += (
+                        delta_tool_call.function.arguments or ""
+                    )
+                else:
+                    if current_tool_call:
+                        yield {
+                            "tool_calls": [
+                                llm.ToolInput(
+                                    id=current_tool_call["id"],
+                                    tool_name=current_tool_call["tool_name"],
+                                    tool_args=_decode_tool_arguments(
+                                        current_tool_call["tool_args"]
+                                    ),
+                                )
+                            ]
+                        }
+                    current_tool_call = {
+                        "index": delta_tool_call.index,
+                        "id": delta_tool_call.id,
+                        "tool_name": delta_tool_call.function.name,
+                        "tool_args": delta_tool_call.function.arguments or "",
                     }
-                current_tool_call = {
-                    "index": delta_tool_call.index,
-                    "id": delta_tool_call.id,
-                    "tool_name": delta_tool_call.function.name,
-                    "tool_args": delta_tool_call.function.arguments or "",
-                }
 
         if choice.finish_reason:
             if current_tool_call:
